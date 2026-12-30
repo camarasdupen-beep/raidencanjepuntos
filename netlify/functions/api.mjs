@@ -40,7 +40,7 @@ if(route==='redeem'&&req.method==='POST'){
 if(!uuid(b.id)||!uuid(b.rewardId)||!uuid(b.customerId))fail(400,'Canje inválido');
 await c.query('BEGIN');await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[b.customerId]);
 const prior=(await c.query('SELECT * FROM redemptions WHERE id=$1',[b.id])).rows[0];if(prior){if(prior.user_id!==user.id||prior.customer_id!==b.customerId||prior.reward_id!==b.rewardId)fail(409,'Operación incompatible');await c.query('COMMIT');return json(prior);}
-if((await c.query("SELECT id FROM redemptions WHERE customer_id=$1 AND (status IN ('pending','review') OR created_at>now()-interval '30 seconds')",[b.customerId])).rowCount)fail(409,'Este cliente tiene un canje reciente o pendiente. Revisá el historial antes de continuar');
+if((await c.query("SELECT id FROM redemptions WHERE customer_id=$1 AND status IN ('pending','review')",[b.customerId])).rowCount)fail(409,'Este cliente tiene un canje pendiente o en revisión. Revisá el historial antes de continuar');
 const reward=(await c.query('SELECT * FROM rewards WHERE id=$1 AND active FOR SHARE',[b.rewardId])).rows[0];if(!reward)fail(400,'Premio no disponible');
 const customer=await loy('customers/'+b.customerId);const before=Number(customer.total_points),after=balanceAfter(before,reward.points);
 await c.query("INSERT INTO redemptions(id,customer_id,customer_name,reward_id,reward_title,points,before_points,after_points,instruction,user_id,status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'pending')",[b.id,customer.id,customer.name,reward.id,reward.title,reward.points,before,after,reward.instruction,user.id]);
