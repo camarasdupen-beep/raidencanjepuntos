@@ -42,14 +42,14 @@ await c.query('BEGIN');await c.query('SELECT pg_advisory_xact_lock(hashtext($1))
 const prior=(await c.query('SELECT * FROM redemptions WHERE id=$1',[b.id])).rows[0];if(prior){if(prior.user_id!==user.id||prior.customer_id!==b.customerId||prior.reward_id!==b.rewardId)fail(409,'Operación incompatible');await c.query('COMMIT');return json(prior);}
 if((await c.query("SELECT id FROM redemptions WHERE customer_id=$1 AND status IN ('pending','review')",[b.customerId])).rowCount)fail(409,'Este cliente tiene un canje pendiente o en revisión. Revisá el historial antes de continuar');
 const reward=(await c.query('SELECT * FROM rewards WHERE id=$1 AND active FOR SHARE',[b.rewardId])).rows[0];if(!reward)fail(400,'Premio no disponible');
-const customer=await loy('customers/'+b.customerId);const before=Number(customer.total_points),after=balanceAfter(before,reward.points);
+const customer=await loy('customers/'+b.customerId);const before=Number(customer.total_points),after=Math.round(balanceAfter(before,reward.points)*100)/100;
 await c.query("INSERT INTO redemptions(id,customer_id,customer_name,reward_id,reward_title,points,before_points,after_points,instruction,user_id,status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'pending')",[b.id,customer.id,customer.name,reward.id,reward.title,reward.points,before,after,reward.instruction,user.id]);
 // Persist intent BEFORE external mutation. A crash/timeout leaves a durable block, never auto-retries.
 await c.query('COMMIT');
 try{
 const update=Object.fromEntries(['id','name','email','phone_number','address','city','region','postal_code','country_code','customer_code','note'].filter(k=>customer[k]!==null&&customer[k]!==undefined).map(k=>[k,customer[k]]));
 await loy('customers',{...update,total_points:after});
-const verified=await loy('customers/'+customer.id);if(Number(verified.total_points)!==after)throw new Error('Saldo cambió durante el canje');
+const verified=await loy('customers/'+customer.id);if(!Number.isFinite(Number(verified.total_points))||Math.round(Number(verified.total_points)*100)!==Math.round(after*100))throw new Error('Saldo cambió durante el canje');
 await c.query("UPDATE redemptions SET status='completed' WHERE id=$1",[b.id]);
 }catch{await c.query("UPDATE redemptions SET status='review' WHERE id=$1",[b.id]);}
 return json((await c.query('SELECT * FROM redemptions WHERE id=$1',[b.id])).rows[0]);}
